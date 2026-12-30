@@ -18,18 +18,27 @@ func NewCond() *Cond {
 }
 
 // Wait waits for the condition to be signaled or for the context to be cancelled.
-// If the context is cancelled, it returns false. Otherwise, it returns true.
+// If the context is cancelled, it returns the context error. Otherwise, it returns nil.
 func (s *Cond) Wait(ctx context.Context) error {
+	return wait(ctx, s.subscribe())
+}
+
+// subscribe returns a channel that is closed by the next Broadcast.
+// Subscribing while holding the lock that guards the awaited state, and only then releasing it,
+// guarantees that no Broadcast is missed.
+func (s *Cond) subscribe() <-chan struct{} {
 	s.mutex.Lock()
+	defer s.mutex.Unlock()
 
 	if s.closed {
 		s.ch = make(chan struct{}, 0)
 		s.closed = false
 	}
-	ch := s.ch
 
-	s.mutex.Unlock()
+	return s.ch
+}
 
+func wait(ctx context.Context, ch <-chan struct{}) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
